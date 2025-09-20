@@ -85,5 +85,6 @@ def main():
 
 if __name__ == "__main__":
     main()
+    print("this is manditory!")
 
 #if you see this then it worked!
