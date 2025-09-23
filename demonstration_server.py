@@ -1,9 +1,11 @@
+# file: app.py
 from flask import Flask, request, send_from_directory, jsonify
 from werkzeug.utils import secure_filename
 import os, uuid, json, shutil
 from pathlib import Path
 import face_recognition
 import numpy as np
+from openpyxl import load_workbook
 
 app = Flask(__name__)
 
@@ -11,6 +13,7 @@ BASE_DIR = Path(__file__).resolve().parent
 UPLOAD_DIR = BASE_DIR / "uploads"
 SEED_DIR = BASE_DIR / "seed"
 DB_PATH = BASE_DIR / "labels.json"
+EXCEL_SEED_PATH = BASE_DIR / "Book1.xlsx"
 
 ALLOWED = {"png", "jpg", "jpeg", "gif", "webp"}
 UPLOAD_DIR.mkdir(exist_ok=True)
@@ -68,6 +71,42 @@ KNOWN_ENCODINGS = []
 KNOWN_NAMES = []
 KNOWN_FILES = []
 
+SEED_META = {}
+
+def _load_seed_excel():
+    global SEED_META
+    SEED_META = {}
+    if not EXCEL_SEED_PATH.exists():
+        return
+    try:
+        wb = load_workbook(EXCEL_SEED_PATH, data_only=True)
+        ws = wb[wb.sheetnames[0]]
+    except Exception:
+        return
+
+    header = next(ws.iter_rows(max_row=1, values_only=True), None) or ()
+    header_lc = [str(h).strip().lower() if h is not None else "" for h in header]
+
+    def col_idx(key: str, default: int) -> int:
+        try:
+            return header_lc.index(key)
+        except ValueError:
+            return default
+
+    c_file = col_idx("filename", 0)
+    c_name = col_idx("name", 1)
+    c_desc = col_idx("description", 2)
+
+    for row in ws.iter_rows(min_row=2, values_only=True):
+        if not row:
+            continue
+        filename = (row[c_file] if c_file < len(row) else None) or ""
+        if not filename:
+            continue
+        name = row[c_name] if c_name < len(row) else None
+        desc = row[c_desc] if c_desc < len(row) else None
+        SEED_META[str(filename)] = {"name": name, "description": desc}
+
 def _encodings_for_image(path: Path):
     try:
         img = face_recognition.load_image_file(str(path))
@@ -79,6 +118,9 @@ def _encodings_for_image(path: Path):
 def rebuild_seed_index():
     global KNOWN_ENCODINGS, KNOWN_NAMES, KNOWN_FILES
     KNOWN_ENCODINGS, KNOWN_NAMES, KNOWN_FILES = [], [], []
+
+    _load_seed_excel()
+
     if not SEED_DIR.exists():
         print("No seed directory; index is empty.")
         return
@@ -100,7 +142,8 @@ def rebuild_seed_index():
         encs = _encodings_for_image(p)
         if not encs:
             continue
-        name = seed_labels.get(p.name) or infer_name_from_filename(p.name)
+        excel_name = (SEED_META.get(p.name) or {}).get("name")
+        name = seed_labels.get(p.name) or excel_name or infer_name_from_filename(p.name)
         for e in encs:
             KNOWN_ENCODINGS.append(e)
             KNOWN_NAMES.append(name)
@@ -132,22 +175,20 @@ def recognize_against_seed(img_path: Path, tolerance: float):
         dists = face_recognition.face_distance(known_matrix, enc)
         idx = int(np.argmin(dists))
         best = float(dists[idx])
+        seed_file = KNOWN_FILES[idx]
+        best_desc = (SEED_META.get(seed_file) or {}).get("description")
+
+        payload = {
+            "box": [int(t), int(r), int(b), int(l)],
+            "best_distance": best,
+            "best_name": KNOWN_NAMES[idx],
+            "best_seed_file": seed_file,
+            "best_description": best_desc,
+        }
         if best <= tolerance:
-            out.append({
-                "status": "match",
-                "box": [int(t), int(r), int(b), int(l)],
-                "best_distance": best,
-                "best_name": KNOWN_NAMES[idx],
-                "best_seed_file": KNOWN_FILES[idx]
-            })
+            out.append({"status": "match", **payload})
         else:
-            out.append({
-                "status": "unknown",
-                "box": [int(t), int(r), int(b), int(l)],
-                "best_distance": best,
-                "best_name": KNOWN_NAMES[idx],
-                "best_seed_file": KNOWN_FILES[idx]
-            })
+            out.append({"status": "unknown", **payload})
     return {"faces_found": len(encs), "tolerance": tolerance, "results": out}, 200
 
 @app.post("/upload")
@@ -169,7 +210,6 @@ def upload():
     rec_json, code = recognize_against_seed(fpath, tol)
     base = {"stored_filename": fname, "stored_url": f"/image/{fname}"}
     base.update(rec_json if isinstance(rec_json, dict) else {})
-    fpath.unlink(missing_ok=True)
     return base, code
 
 @app.route("/image/<name>", methods=["GET"])
@@ -224,7 +264,8 @@ def set_label(filename):
     save_db(db)
     return {"ok": True, "filename": filename, "name": name}
 
-def _seed_list():
+@app.get("/seed_images")
+def seed_images_json():
     labels = {}
     lp = SEED_DIR / "labels.json"
     if lp.exists():
@@ -246,11 +287,7 @@ def _seed_list():
             "name": labels.get(fn) or infer_name_from_filename(fn),
             "url": f"/seed/{fn}"
         })
-    return items
-
-@app.get("/seed_images")
-def seed_images_json():
-    return jsonify(_seed_list())
+    return jsonify(items)
 
 @app.get("/seed/<name>")
 def seed_image(name):

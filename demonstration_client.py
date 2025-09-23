@@ -3,7 +3,7 @@ import cv2
 import requests
 
 API_BASE = "http://127.0.0.1:8000"
-TOLERANCE = None  # e.g., 0.6
+TOLERANCE = None
 
 def upload_frame(frame):
     """Encode frame in memory and upload; no disk writes."""
@@ -44,9 +44,13 @@ def upload_frame(frame):
 
     for i, item in enumerate(results, start=1):
         status = item.get("status", "unknown")
+        desc = item.get("best_description")
         if status == "match":
             name = item.get("best_name", "Match")
-            print(f"  Face {i}: MATCH → {name}")
+            if desc:
+                print(f"  Face {i}: MATCH → {name}, Wanted for: {desc}")
+            else:
+                print(f"  Face {i}: MATCH → {name}")
         else:
             print(f"  Face {i}: UNKNOWN")
 
