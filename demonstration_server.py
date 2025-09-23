@@ -255,30 +255,6 @@ def seed_images_json():
 def seed_image(name):
     return send_from_directory(SEED_DIR, name, as_attachment=False)
 
-@app.get("/seed")
-def seed_gallery():
-    items = _seed_list()
-    figures = []
-    for it in items:
-        figures.append(
-            f"""
-            <figure style="display:inline-block;margin:12px;text-align:center">
-                <img src="{it['url']}" style="max-width:250px;display:block;border:1px solid #ccc;padding:6px;border-radius:8px"/>
-                <figcaption style="margin-top:6px;font-family:system-ui">{it['name']}</figcaption>
-            </figure>
-            """
-        )
-    html = f"""
-    <html>
-    <head><title>Seed Gallery</title></head>
-    <body>
-        <h1 style="font-family:system-ui">Seed Images</h1>
-        {' '.join(figures) if figures else '<p>No seed images found.</p>'}
-    </body>
-    </html>
-    """
-    return html
-
 @app.post("/reindex")
 def reindex():
     rebuild_seed_index()
@@ -287,61 +263,6 @@ def reindex():
 @app.get("/ping")
 def ping():
     return {"ok": True}
-
-@app.get("/")
-def gallery():
-    db = load_db()
-    imgs = [
-        fn for fn in os.listdir(UPLOAD_DIR)
-        if fn.rsplit(".", 1)[-1].lower() in ALLOWED and (UPLOAD_DIR / fn).is_file()
-    ]
-    imgs.sort()
-    cards = []
-    for fn in imgs:
-        name = db.get(fn, {}).get("name") or infer_name_from_filename(fn)
-        cards.append(f"""
-        <div class="card" data-fn="{fn}" style="display:inline-block;margin:12px;text-align:center;font-family:system-ui">
-          <img src="/image/{fn}" alt="{name}" style="max-width:250px;display:block;border:1px solid #ccc;padding:6px;border-radius:8px"/>
-          <div style="margin-top:6px">{name}</div>
-          <div style="margin-top:6px">
-            <a href="/image/{fn}" target="_blank" style="margin-right:8px">Open</a>
-            <button class="del" style="padding:6px 10px;border-radius:8px;border:1px solid #c00;background:#f44;color:#fff;cursor:pointer">
-              Delete
-            </button>
-          </div>
-        </div>
-        """)
-    html = f"""
-    <html>
-    <head><title>Uploads</title></head>
-    <body style="font-family:system-ui">
-      <h1>Uploads</h1>
-      {' '.join(cards) if cards else '<p>No images yet.</p>'}
-      <p style="margin-top:24px">Seed gallery: <a href="/seed">/seed</a></p>
-      <script>
-        document.addEventListener('click', async (e) => {{
-          if (!e.target.matches('.del')) return;
-          const card = e.target.closest('.card');
-          const fn = card?.dataset.fn;
-          if (!fn) return;
-          if (!confirm('Delete ' + fn + '?')) return;
-          try {{
-            const res = await fetch('/image/' + encodeURIComponent(fn), {{ method: 'DELETE' }});
-            const j = await res.json().catch(() => ({{}}));
-            if (res.ok && j.ok) {{
-              card.remove();
-            }} else {{
-              alert('Delete failed: ' + (j.error || JSON.stringify(j)));
-            }}
-          }} catch (err) {{
-            alert('Delete error: ' + err);
-          }}
-        }});
-      </script>
-    </body>
-    </html>
-    """
-    return html
 
 if __name__ == "__main__":
     seed_if_needed()
