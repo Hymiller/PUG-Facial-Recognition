@@ -169,6 +169,7 @@ def upload():
     rec_json, code = recognize_against_seed(fpath, tol)
     base = {"stored_filename": fname, "stored_url": f"/image/{fname}"}
     base.update(rec_json if isinstance(rec_json, dict) else {})
+    fpath.unlink(missing_ok=True)
     return base, code
 
 @app.route("/image/<name>", methods=["GET"])
@@ -263,7 +264,6 @@ def reindex():
 @app.get("/ping")
 def ping():
     return {"ok": True}
-
 
 if __name__ == "__main__":
     seed_if_needed()
