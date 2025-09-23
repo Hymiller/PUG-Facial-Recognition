@@ -1,24 +1,24 @@
+import io
 import cv2
-from pathlib import Path
-from datetime import datetime
 import requests
 
 API_BASE = "http://127.0.0.1:8000"
-SAVE_DIR = Path("photos")
-SAVE_DIR.mkdir(exist_ok=True)
+TOLERANCE = None  # e.g., 0.6
 
-TOLERANCE = None
+def upload_frame(frame):
+    """Encode frame in memory and upload; no disk writes."""
+    ok, buf = cv2.imencode(".jpg", frame)
+    if not ok:
+        print("JPEG encode failed.")
+        return
 
-def upload_and_check(filepath):
-    """Upload an image to the server and print match/unknown per face."""
+    params = {}
+    if TOLERANCE is not None:
+        params["tolerance"] = str(TOLERANCE)
+
     try:
-        params = {}
-        if TOLERANCE is not None:
-            params["tolerance"] = str(TOLERANCE)
-
-        with open(filepath, "rb") as f:
-            files = {"file": (filepath.name, f, "image/jpeg")}
-            r = requests.post(f"{API_BASE}/upload", files=files, params=params, timeout=20)
+        files = {"file": ("snapshot.jpg", io.BytesIO(buf.tobytes()), "image/jpeg")}
+        r = requests.post(f"{API_BASE}/upload", files=files, params=params, timeout=20)
         r.raise_for_status()
         data = r.json()
     except Exception as e:
@@ -27,11 +27,14 @@ def upload_and_check(filepath):
 
     stored_url = data.get("stored_url")
     if stored_url:
-        print(f"Uploaded → {API_BASE}{stored_url}")
+        try:
+            requests.delete(f"{API_BASE}{stored_url}", timeout=10)
+        except Exception:
+            pass
 
     results = data.get("results")
     if results is None:
-        print("Server response has no recognition results. Make sure you're running the recognition-enabled server.")
+        print("Server response has no recognition results.")
         return
 
     faces_found = data.get("faces_found", len(results))
@@ -43,8 +46,6 @@ def upload_and_check(filepath):
         status = item.get("status", "unknown")
         if status == "match":
             name = item.get("best_name", "Match")
-            dist = item.get("best_distance", 0.0)
-            src  = item.get("best_filename")
             print(f"  Face {i}: MATCH → {name}")
         else:
             print(f"  Face {i}: UNKNOWN")
@@ -71,20 +72,10 @@ def main():
         if key == ord('q'):
             break
         elif key == ord('p'):
-            ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-            filepath = SAVE_DIR / f"photo_{ts}.jpg"
-            ok = cv2.imwrite(str(filepath), frame)
-            if ok:
-                print(f"Saved locally: {filepath.resolve()}")
-                upload_and_check(filepath)
-            else:
-                print("Save failed; skipping upload.")
+            upload_frame(frame)
 
     cap.release()
     cv2.destroyAllWindows()
 
 if __name__ == "__main__":
     main()
-    print("this is manditory!")
-
-#if you see this then it worked!
