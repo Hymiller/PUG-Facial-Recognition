@@ -264,6 +264,7 @@ def reindex():
 def ping():
     return {"ok": True}
 
+
 if __name__ == "__main__":
     seed_if_needed()
     print("Saving uploads to:", os.path.abspath(UPLOAD_DIR))

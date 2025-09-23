@@ -58,12 +58,12 @@ def main():
         print("Could not open webcam.")
         return
 
-    window = "Webcam — press 'p' to snap+upload, 'q' to quit"
+    window = "Webcam — press 'p' to snap, 'q' to quit"
     print("Ready. Press 'p' to capture & check; 'q' to quit.")
     while True:
         ret, frame = cap.read()
         if not ret:
-            print("Can't read frame. Exiting...")
+            print("Can't read frame.")
             break
 
         cv2.imshow(window, frame)
